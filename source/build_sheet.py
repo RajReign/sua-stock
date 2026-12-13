@@ -110,7 +110,7 @@ def price_inc(rate):
     return float((Decimal(str(rate)) * Decimal("1.1")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
-def build(items_path, code, school, as_at, out_path, open_path=None, summary_path=None, payments_path=None, recount_path=None, taken_path=None, calendar_path=None):
+def build(items_path, code, school, as_at, out_path, open_path=None, summary_path=None, payments_path=None, recount_path=None, taken_path=None, calendar_path=None, counts_path=None):
     taken = json.load(open(taken_path)) if taken_path else None        # the delivery log: {"since": date, "lines": [{sku, date, qty, approx}]}
     calendar = json.load(open(calendar_path)) if calendar_path else []   # milestones: [{from, to, sheet, email}]
     recount = set(json.load(open(recount_path))["skus"]) if recount_path else set()
@@ -142,7 +142,7 @@ def build(items_path, code, school, as_at, out_path, open_path=None, summary_pat
         ordered = open_qty.get(sku, 0)
         short = max(0, ordered - on_hand)                    # open orders draw on shelf stock first
         g["sizes"].append({"size": label, "sku": sku, "price": price_inc(i["rate"]),
-                           "on_hand": on_hand, "stock": 0 if sku in recount else max(0, on_hand - ordered),
+                           "on_hand": on_hand, "ordered": ordered, "stock": 0 if sku in recount else max(0, on_hand - ordered),
                            "incoming_spare": max(0, opn["incoming"].get(sku, 0) - short)})
     names = {}
     for g in garments.values():
@@ -201,6 +201,12 @@ def build(items_path, code, school, as_at, out_path, open_path=None, summary_pat
         "last_delivery": {"date": last_delivery["date"], "approx": last_delivery["approx"]} if last_delivery else None,
         "milestone": milestone["sheet"] if milestone else None,
     }
+    if counts_path:                                          # the shop's own count on record, shown on the Your stock tab
+        rec = json.load(open(counts_path)).get(code)
+        if rec:
+            known = {s_["sku"] for g in garments.values() for s_ in g["sizes"]}
+            sheet["shop_count"] = {"date": rec["date"], "by": rec.get("by", ""),
+                                   "counts": {k: int(v) for k, v in rec["counts"].items() if k in known and int(v) >= 0}}
     if payments_path:
         pay = json.load(open(payments_path))
         if pay.get("as_at") != as_at:
@@ -272,4 +278,5 @@ if __name__ == "__main__":
         raise SystemExit(__doc__)
     build(a[0], a[1], a[2], a[3], a[4], a[5] if len(a) > 5 and a[5] else None, a[6] if len(a) > 6 and a[6] else None,
           a[7] if len(a) > 7 and a[7] else None, a[8] if len(a) > 8 and a[8] else None,
-          a[9] if len(a) > 9 and a[9] else None, a[10] if len(a) > 10 and a[10] else None)
+          a[9] if len(a) > 9 and a[9] else None, a[10] if len(a) > 10 and a[10] else None,
+          a[11] if len(a) > 11 and a[11] else None)

@@ -14,3 +14,12 @@ school succeeds. The passwords file is private, lives in Aman's Drive and is nev
 - `lock_sheet.py`: wraps a built sheet in its password screen.
 - `unlock_sheet.py`: turns a published page back into its built sheet, for a fix that needs no new Zoho data.
 - `template.html`, `logo-ink.svg`: the sheet's page and logo.
+
+## Your stock tab
+
+Each sheet has a Your stock tab where the school shop records what is on its own shelf, beside what SUA holds
+and what is on order. A count leaves the page by email only (subject "Stock count: <School>, counted <date>"),
+and a shop can instead email its own stock list (subject "Stock list: <School>"). The tab never changes an
+order, an invoice or SUA's stock figures. One more optional input, kept outside this repository, fills the tab in:
+`counts.json`, the shops' counts on record, passed as the last argument of `refresh_all.py`. Without it every
+school's tab opens blank.
