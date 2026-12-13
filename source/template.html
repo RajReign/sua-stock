@@ -61,7 +61,10 @@
   .held .v { font-size: 22px; font-weight: 700; color: var(--navy); margin-top: 2px; }
   .held .n { font-size: 13px; color: var(--slate); margin-top: 2px; }
   .milestone { background: var(--pastel-pink); border-radius: var(--radius); padding: 12px 16px; margin: 0 0 22px; font-size: 15px; color: var(--navy); }
-  .g-last { font-size: 13px; color: var(--slate); margin: 2px 0 0; }
+  .g-last { width: 220px; font-size: 12px; color: var(--slate); white-space: nowrap; margin-top: -3px; }
+  .age-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--band-ok); }
+  .age-mid { color: #9A6A00; font-weight: 500; } .age-mid .age-dot { background: var(--band-mid); }
+  .age-high { color: var(--band-high); font-weight: 500; } .age-high .age-dot { background: var(--band-high); }
   table.lines { width: 100%; min-width: 460px; border-collapse: collapse; font-size: 14px; }
   table.lines th { text-align: left; font-size: 12px; font-weight: 600; color: var(--navy); border-bottom: 2px solid var(--navy); padding: 6px 10px 6px 0; }
   table.lines td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); color: var(--black); vertical-align: top; }
@@ -87,7 +90,7 @@
   .hold-text { display: flex; justify-content: space-between; font-size: 12px; color: var(--slate); margin-top: 5px; }
   .hold-text b { font-weight: 600; }
   .band-ok b { color: var(--band-ok); } .band-mid b { color: #9A6A00; } .band-high b { color: var(--band-high); } .band-top b { color: var(--band-top); }
-  @media (max-width: 600px) { .g-right { align-items: flex-start; width: 100%; } .hold { width: 100%; } }
+  @media (max-width: 600px) { .g-right { align-items: flex-start; width: 100%; } .hold, .g-last { width: 100%; } }
   .g-meta strong { color: var(--black); font-weight: 600; }
   .sizes { display: flex; flex-wrap: wrap; gap: 10px; }
   .size { width: 102px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 8px 10px; text-align: center; background: var(--white); }
@@ -306,18 +309,21 @@ function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 
 const longDate = d => new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
 const monthYear = d => new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { month: 'long', year: 'numeric' });
-/* Last delivered, from SUA's delivery log. Shown only when the sheet was built with the log. */
+/* Last delivered, from SUA's delivery log, shown under the free storage bar on the right of each style. Only when the sheet was built with the log. */
 function lastLine(g) {
   if (!SHEET.taken_since) return '';
-  if (g.last_taken) return `<p class="g-last">Last delivered ${esc(g.last_taken.approx ? monthYear(g.last_taken.date) : longDate(g.last_taken.date))}</p>`;
-  return `<p class="g-last">No deliveries since ${esc(monthYear(SHEET.taken_since))}</p>`;
+  /* Colour by days from the last delivery (or from the start of the log where there is none) to the sheet's as-at date */
+  const days = Math.round((new Date(SHEET.as_at + 'T00:00:00') - new Date((g.last_taken ? g.last_taken.date : SHEET.taken_since) + 'T00:00:00')) / 864e5);
+  const age = days <= 30 ? 'ok' : days <= 60 ? 'mid' : 'high';
+  const text = g.last_taken ? 'Last delivered ' + esc(g.last_taken.approx ? monthYear(g.last_taken.date) : longDate(g.last_taken.date)) : 'No deliveries since ' + esc(monthYear(SHEET.taken_since));
+  return `<div class="g-last age-${age}" title="${g.last_taken ? '' : 'At least '}${days} days ago"><span class="age-dot"></span>${text}</div>`;
 }
 if (SHEET.milestone) document.getElementById('milestone').innerHTML = `<div class="milestone">${esc(SHEET.milestone)}</div>`;
 if (SHEET.held) {
   const ld = SHEET.last_delivery;
   document.getElementById('held').innerHTML = `<section class="held" aria-label="Stock we hold for you">
     <div><div class="k">Held for your school</div><div class="v">${SHEET.held.units.toLocaleString('en-AU')} garments</div><div class="n">ready to deliver</div></div>
-    <div><div class="k">Value at these prices</div><div class="v">${fmt(SHEET.held.value)}</div><div class="n">inc GST, invoiced as you take it</div></div>
+    <div><div class="k">Value of stock held at SUA</div><div class="v">${fmt(SHEET.held.value)}</div><div class="n">inc GST, invoiced as you take it</div></div>
     ${SHEET.taken_since ? `<div><div class="k">Last delivery</div><div class="v">${ld ? esc(ld.approx ? monthYear(ld.date) : new Date(ld.date + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'long' })) : 'None yet'}</div><div class="n">${ld ? 'to your school' : 'since ' + esc(monthYear(SHEET.taken_since))}</div></div>` : ''}
   </section>`;
 }
@@ -344,9 +350,9 @@ const sectionsHtml = SHEET.sections.map(sec => {
         <div class="g-right">
           <span class="g-meta">${g.price_varies ? 'from ' : ''}<strong>${fmt(g.price)}</strong> each inc GST &middot; <strong>${total} in stock</strong></span>
           ${holdBar(total)}
+          ${lastLine(g)}
         </div>
       </div>
-      ${lastLine(g)}
       <div class="sizes">${boxes}</div>
       <p class="capped" aria-live="polite"></p>
     </article>`;
