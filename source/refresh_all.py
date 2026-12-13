@@ -1,7 +1,7 @@
 """Weekly refresh: build and lock every school's stock sheet, and write them into the site only if all succeed.
 
 Usage: python3 source/refresh_all.py <zoho_items.json> <open.json> <keys.json> <YYYY-MM-DD> <site_dir> <summary.json>
-       <xero_invoices.json> <xero_credit_notes.json> [recount.json]
+       <xero_invoices.json> <xero_credit_notes.json> [recount.json] [taken.json] [calendar.json]
 
 Run from anywhere; site_dir is the root of the sua-stock repository. Every school in SCHOOLS is built with
 build_sheet.py and locked with lock_sheet.py into a temporary folder first. If any school fails (no items,
@@ -11,6 +11,10 @@ Only when all succeed are the school folders copied over their old pages. CNAME,
 and the source folder are never touched. keys.json must never be written into site_dir.
 recount.json (optional): {"skus": [...]}, sizes waiting for a shelf count; each school's sheet shows them as not
 available and its summary lists them with the true Zoho figure (see build_sheet.py).
+taken.json (optional): the delivery log, {"since": "YYYY-MM-DD", "lines": [{"sku", "date", "qty", "approx"}]}. With it each
+sheet shows when every style was last delivered; a line marked approx shows its month only.
+calendar.json (optional): term milestones, [{"from", "to", "sheet", "email"}]; the row whose dates hold the as-at date
+puts its sheet line at the top of every sheet and its email line in the summary. Pass "" for a file that is not used.
 """
 import json, os, shutil, subprocess, sys, tempfile
 
@@ -35,7 +39,7 @@ def run(args):
     return r.stdout
 
 
-def main(items, open_path, keys_path, as_at, site, summary_path, xero_invoices, xero_credits, recount_path=""):
+def main(items, open_path, keys_path, as_at, site, summary_path, xero_invoices, xero_credits, recount_path="", taken_path="", calendar_path=""):
     keys = json.load(open(keys_path))
     if os.path.abspath(keys_path).startswith(os.path.abspath(site) + os.sep):
         raise SystemExit("the passwords file is inside the site folder; move it out before publishing")
@@ -67,7 +71,7 @@ def main(items, open_path, keys_path, as_at, site, summary_path, xero_invoices, 
         json.dump(mine, open(school_open, "w"))
         school_pay = os.path.join(tmp, f"{code}.payments.json")
         json.dump(pays[code], open(school_pay, "w"))
-        log.append(run([os.path.join(HERE, "build_sheet.py"), items, code, name, as_at, built, school_open, summ, school_pay, recount_path]))
+        log.append(run([os.path.join(HERE, "build_sheet.py"), items, code, name, as_at, built, school_open, summ, school_pay, recount_path, taken_path, calendar_path]))
         log.append(run([os.path.join(HERE, "lock_sheet.py"), built, keys_path, code, os.path.join(tmp, "site")]))
         s = json.load(open(summ))
         s["owing"] = {"total": pays[code]["total_owing"], "invoices": len(pays[code]["invoices"]), **pays[code]["totals"]}
@@ -90,6 +94,6 @@ def main(items, open_path, keys_path, as_at, site, summary_path, xero_invoices, 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) not in (8, 9):
+    if len(a) not in (8, 9, 10, 11):
         raise SystemExit(__doc__)
     main(*a)

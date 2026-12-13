@@ -56,6 +56,12 @@
   .tab .count { font-weight: 500; color: var(--faint); margin-left: 4px; }
 
   main.wrap { padding-top: 28px; }
+  .held { background: var(--white); border: 1px solid var(--line); border-left: 4px solid var(--navy); border-radius: var(--radius); padding: 16px 18px; margin: 0 0 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px 24px; }
+  .held .k { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--slate); }
+  .held .v { font-size: 22px; font-weight: 700; color: var(--navy); margin-top: 2px; }
+  .held .n { font-size: 13px; color: var(--slate); margin-top: 2px; }
+  .milestone { background: var(--pastel-pink); border-radius: var(--radius); padding: 12px 16px; margin: 0 0 22px; font-size: 15px; color: var(--navy); }
+  .g-last { font-size: 13px; color: var(--slate); margin: 2px 0 0; }
   table.lines { width: 100%; min-width: 460px; border-collapse: collapse; font-size: 14px; }
   table.lines th { text-align: left; font-size: 12px; font-weight: 600; color: var(--navy); border-bottom: 2px solid var(--navy); padding: 6px 10px 6px 0; }
   table.lines td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); color: var(--black); vertical-align: top; }
@@ -226,6 +232,8 @@
 <main class="wrap">
   <section id="view-stock" role="tabpanel" aria-labelledby="tab-stock">
     <p class="lead">These are the garments ready to deliver from the SUA warehouse this week. Type how many you need in the box under each size. You can order up to the number in stock, which already allows for your orders not yet delivered. Then press Send order and it comes straight to us. We deliver as soon as possible.</p>
+    <div id="milestone"></div>
+    <div id="held"></div>
     <div id="sections"></div>
 
     <p class="terms" id="terms"></p>
@@ -296,6 +304,24 @@ document.title = SHEET.school + ' weekly stock, ' + asAtText;
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
+const longDate = d => new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
+const monthYear = d => new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { month: 'long', year: 'numeric' });
+/* Last delivered, from SUA's delivery log. Shown only when the sheet was built with the log. */
+function lastLine(g) {
+  if (!SHEET.taken_since) return '';
+  if (g.last_taken) return `<p class="g-last">Last delivered ${esc(g.last_taken.approx ? monthYear(g.last_taken.date) : longDate(g.last_taken.date))}</p>`;
+  return `<p class="g-last">No deliveries since ${esc(monthYear(SHEET.taken_since))}</p>`;
+}
+if (SHEET.milestone) document.getElementById('milestone').innerHTML = `<div class="milestone">${esc(SHEET.milestone)}</div>`;
+if (SHEET.held) {
+  const ld = SHEET.last_delivery;
+  document.getElementById('held').innerHTML = `<section class="held" aria-label="Stock we hold for you">
+    <div><div class="k">Held for your school</div><div class="v">${SHEET.held.units.toLocaleString('en-AU')} garments</div><div class="n">ready to deliver</div></div>
+    <div><div class="k">Value at these prices</div><div class="v">${fmt(SHEET.held.value)}</div><div class="n">inc GST, invoiced as you take it</div></div>
+    ${SHEET.taken_since ? `<div><div class="k">Last delivery</div><div class="v">${ld ? esc(ld.approx ? monthYear(ld.date) : new Date(ld.date + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'long' })) : 'None yet'}</div><div class="n">${ld ? 'to your school' : 'since ' + esc(monthYear(SHEET.taken_since))}</div></div>` : ''}
+  </section>`;
+}
+
 let gi = 0;
 const garments = [];
 const sectionsHtml = SHEET.sections.map(sec => {
@@ -320,6 +346,7 @@ const sectionsHtml = SHEET.sections.map(sec => {
           ${holdBar(total)}
         </div>
       </div>
+      ${lastLine(g)}
       <div class="sizes">${boxes}</div>
       <p class="capped" aria-live="polite"></p>
     </article>`;

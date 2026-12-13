@@ -1,6 +1,6 @@
 """Build one school's weekly stock sheet from a Zoho Inventory items export.
 
-Usage: python3 build_sheet.py <zoho_items.json> <SCHOOL_CODE> "<School name>" <YYYY-MM-DD> <out.html> [open.json] [summary.json] [payments.json] [recount.json]
+Usage: python3 build_sheet.py <zoho_items.json> <SCHOOL_CODE> "<School name>" <YYYY-MM-DD> <out.html> [open.json] [summary.json] [payments.json] [recount.json] [taken.json] [calendar.json]
 
 Prices: Zoho holds selling rates ex GST; the sheet shows rate x 1.1, rounded to the cent, per size (D-90).
 Stock: physical stock on hand for each active item whose name starts with the school code, given in the
@@ -12,6 +12,12 @@ payments.json (optional): this school's Payments tab, made by payments.py from X
   the sheet has no Payments tab; the weekly run always passes it.
 recount.json (optional): {"skus": ["<sku>", ...]}, sizes waiting for a shelf count. Each is shown as not available
   (stock 0, so it cannot be ordered) until counted; the summary lists them under "recount" with the true Zoho figure.
+taken.json (optional): the delivery log, {"since": "YYYY-MM-DD", "lines": [{"sku", "date", "qty", "approx"}]}. With it the
+  sheet shows when each style was last delivered (the date only; a line marked approx shows its month) and the school's
+  last delivery; the quantities go to the summary only. Without it the sheet shows neither.
+calendar.json (optional): term milestones, [{"from", "to", "sheet", "email"}]. The row whose dates hold the as-at date puts
+  its sheet line at the top of the sheet and its email line in the summary.
+Every sheet also shows the garments held and their value at the sheet prices; the summary carries both figures.
 template.html and logo-ink.svg are read from the folder this script is in.
 """
 import json, os, re, sys, base64
@@ -104,7 +110,9 @@ def price_inc(rate):
     return float((Decimal(str(rate)) * Decimal("1.1")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
-def build(items_path, code, school, as_at, out_path, open_path=None, summary_path=None, payments_path=None, recount_path=None):
+def build(items_path, code, school, as_at, out_path, open_path=None, summary_path=None, payments_path=None, recount_path=None, taken_path=None, calendar_path=None):
+    taken = json.load(open(taken_path)) if taken_path else None        # the delivery log: {"since": date, "lines": [{sku, date, qty, approx}]}
+    calendar = json.load(open(calendar_path)) if calendar_path else []   # milestones: [{from, to, sheet, email}]
     recount = set(json.load(open(recount_path))["skus"]) if recount_path else set()
     opn = json.load(open(open_path)) if open_path else {"orders": [], "incoming": {}, "incoming_when": ""}
     open_qty = {}
@@ -146,6 +154,37 @@ def build(items_path, code, school, as_at, out_path, open_path=None, summary_pat
         g["price"] = min(prices)
         g["price_varies"] = len(set(prices)) > 1
         sections.setdefault(section_for(g["name"]), []).append(g)
+    held_units = sum(s_["stock"] for g in garments.values() for s_ in g["sizes"])
+    held_value = float(sum(Decimal(str(s_["price"])) * s_["stock"] for g in garments.values() for s_ in g["sizes"]))
+    last_delivery = None        # the school's newest delivery day, with its quantity, for the run summary
+    deliv = {}                  # per garment: quantity delivered since the log began, and the newest delivery
+    if taken is not None:
+        mine = {s_["sku"]: g for g in garments.values() for s_ in g["sizes"]}
+        by_day, approx_day = {}, {}
+        for g in garments.values():
+            deliv[id(g)] = {"taken": 0, "last_taken": None}
+            g["last_taken"] = None
+        for l in taken["lines"]:
+            g = mine.get(l["sku"])
+            if g is None:
+                continue
+            d_ = deliv[id(g)]
+            d_["taken"] += l["qty"]
+            by_day[l["date"]] = by_day.get(l["date"], 0) + l["qty"]
+            approx_day[l["date"]] = approx_day.get(l["date"], False) or bool(l.get("approx"))
+            lt = d_["last_taken"]
+            if lt is None or l["date"] > lt["date"]:
+                d_["last_taken"] = {"date": l["date"], "qty": l["qty"], "approx": bool(l.get("approx"))}
+            elif l["date"] == lt["date"]:
+                lt["qty"] += l["qty"]
+                lt["approx"] = lt["approx"] or bool(l.get("approx"))
+        for g in garments.values():     # the page shows the date only; quantities stay in the run summary
+            lt = deliv[id(g)]["last_taken"]
+            g["last_taken"] = {"date": lt["date"], "approx": lt["approx"]} if lt else None
+        if by_day:
+            d = max(by_day)
+            last_delivery = {"date": d, "qty": by_day[d], "approx": approx_day[d]}
+    milestone = next((m for m in calendar if m["from"] <= as_at <= m["to"]), None)
     sheet = {
         "school": school,
         "school_code": code,
@@ -157,6 +196,10 @@ def build(items_path, code, school, as_at, out_path, open_path=None, summary_pat
         "open_orders": [],
         "on_order": [],
         "payments": None,
+        "held": {"units": held_units, "value": held_value},
+        "taken_since": taken["since"] if taken is not None else None,
+        "last_delivery": {"date": last_delivery["date"], "approx": last_delivery["approx"]} if last_delivery else None,
+        "milestone": milestone["sheet"] if milestone else None,
     }
     if payments_path:
         pay = json.load(open(payments_path))
@@ -207,7 +250,13 @@ def build(items_path, code, school, as_at, out_path, open_path=None, summary_pat
     summary = {"school_code": code, "school": school, "as_at": as_at, "items": len(items), "garments": len(garments),
                "sizes": n_sizes, "sizes_in_stock": n_stock, "units": units, "sizes_at_zero": zero,
                "recount": held,
-               "over_free_hold": sorted(over, key=lambda r: -r["over"])}
+               "over_free_hold": sorted(over, key=lambda r: -r["over"]),
+               "held_units": held_units, "held_value": round(held_value, 2), "last_delivery": last_delivery,
+               "milestone_email": milestone["email"] if milestone else None,
+               "styles": sorted([{"garment": f'{g["name"]} ({g["code"]})', "held": sum(s_["stock"] for s_ in g["sizes"]),
+                                  "taken": deliv.get(id(g), {}).get("taken"), "last_taken": deliv.get(id(g), {}).get("last_taken")}
+                                 for g in garments.values() if sum(s_["stock"] for s_ in g["sizes"]) > 0],
+                                key=lambda r: -r["held"])}
     if summary_path:
         json.dump(summary, open(summary_path, "w"), indent=1, ensure_ascii=False)
     print(f"{school}: {len(items)} items, {len(garments)} garments, {n_sizes} sizes, {n_stock} in stock, {units} units")
@@ -222,4 +271,5 @@ if __name__ == "__main__":
     if len(a) < 5:
         raise SystemExit(__doc__)
     build(a[0], a[1], a[2], a[3], a[4], a[5] if len(a) > 5 and a[5] else None, a[6] if len(a) > 6 and a[6] else None,
-          a[7] if len(a) > 7 and a[7] else None, a[8] if len(a) > 8 and a[8] else None)
+          a[7] if len(a) > 7 and a[7] else None, a[8] if len(a) > 8 and a[8] else None,
+          a[9] if len(a) > 9 and a[9] else None, a[10] if len(a) > 10 and a[10] else None)
